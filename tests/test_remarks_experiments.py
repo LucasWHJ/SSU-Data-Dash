@@ -73,14 +73,15 @@ def test_baseline_init_records_a_fresh_validation_and_inputs(tmp_path, monkeypat
     monkeypatch.setattr(comparison.data, "find_file", lambda name: dataset)
     calls = []
 
-    def validate():
+    def validate(*, fit_models, output_path):
+        assert fit_models is comparison.fit_reference_models
         calls.append(True)
-        (tmp_path / "outputs").mkdir()
-        (tmp_path / "outputs/validation_predictions.csv").write_text("fresh predictions\n")
+        output_path.write_text("fresh predictions\n")
 
     monkeypatch.setattr(run, "validate", validate)
     comparison.initialize_baseline()
     assert calls == [True]
+    assert not (tmp_path / "outputs/validation_predictions.csv").exists()
     baseline = comparison.OUT / "baseline_predictions.csv"
     assert baseline.read_text() == "fresh predictions\n"
     manifest = json.loads((comparison.OUT / "baseline_manifest.json").read_text())

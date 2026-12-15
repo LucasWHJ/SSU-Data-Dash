@@ -24,24 +24,29 @@ TRACKS = ["off_market", "list_aware"]
 VALIDATION_MONTHS = pd.period_range("2025-12", "2026-05", freq="M")
 
 
-def validate():
+def validate(*, fit_models=models.fit_tracks, output_path=None):
     listings = data.load("listings")
     results = []
     for month in VALIDATION_MONTHS:
         train = listings[listings["date_sold"] < month.start_time]
         homes = listings[listings["date_sold"].dt.to_period("M") == month]
+        fitted = fit_models(train)
         for track in TRACKS:
-            model = models.make_model(track).fit(train)
+            model = fitted[track]
             predicted = model.predict(data.hide_answers(homes, track))
             results.append(pd.DataFrame({
                 "ml_num": homes["ml_num"], "track": track, "month": str(month),
                 "house_type_name": homes["house_type_name"], "sold_price": homes["sold_price"],
                 "predicted_price": np.round(predicted)}))
         print(f"{month}: trained on {len(train):,} earlier sales, predicted {len(homes):,} homes")
-    path = ROOT / "outputs" / "validation_predictions.csv"
+    path = output_path or ROOT / "outputs" / "validation_predictions.csv"
     path.parent.mkdir(exist_ok=True)
-    pd.concat(results).to_csv(path, index=False)
-    print(f"Wrote {path.relative_to(ROOT)}")
+    predictions = pd.concat(results, ignore_index=True)
+    predictions.to_csv(path, index=False)
+    for track, rows in predictions.groupby("track", sort=False):
+        error = 100 * (rows["predicted_price"] - rows["sold_price"]).abs() / rows["sold_price"]
+        print(f"{track}: MdAPE {error.median():.2f}%, MAPE {error.mean():.2f}%")
+    print(f"Wrote {path}")
 
 
 def bootstrap_ci(values, statistic, repeats=1000):
@@ -151,10 +156,11 @@ def error_by_price_range(predictions):
 
 def predict():
     listings = data.load("listings")
+    fitted = models.fit_tracks(listings, horizon_months=4)
     (ROOT / "submissions").mkdir(exist_ok=True)
     for track in TRACKS:
         homes = data.load(track)
-        model = models.make_model(track).fit(listings)
+        model = fitted[track]
         predicted = model.predict(homes)
         path = ROOT / "submissions" / f"submission_{track}.csv"
         pd.DataFrame({"ml_num": homes["ml_num"], "predicted_price": np.round(predicted)}).to_csv(path, index=False)

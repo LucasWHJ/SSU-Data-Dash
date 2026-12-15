@@ -9,7 +9,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import time
 
 import numpy as np
@@ -99,16 +98,20 @@ def score(rows):
     return {"mdape": float(error.median()), "mape": float(error.mean())}
 
 
+def fit_reference_models(train):
+    """Keep the historical HGB comparison independent of the production ensemble."""
+    return {track: models.make_feature_model(track).fit(train) for track in TRACKS}
+
+
 def initialize_baseline():
     """Create the otherwise ignored baseline artifacts from a fresh validation."""
-    from run import ROOT, validate
+    from run import validate
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = OUT / "baseline_manifest.json"
     if manifest.exists() or any(OUT.glob("*_scores.json")):
         raise FileExistsError("A comparison already exists; preserve its baseline rather than overwriting it")
-    validate()
     baseline = OUT / "baseline_predictions.csv"
-    shutil.copyfile(ROOT / "outputs/validation_predictions.csv", baseline)
+    validate(fit_models=fit_reference_models, output_path=baseline)
     paths = [Path("files/features.py"), Path("files/models.py"), data.find_file("listings"), baseline]
     manifest.write_text(json.dumps({"sha256": {
         str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}}, indent=2))
@@ -144,7 +147,7 @@ def compare(method):
                 return x.join(encoded.loc[rows.index])
 
             # Obtain exactly the existing track's target, loss, and tree settings.
-            model = models.make_model(track)
+            model = models.make_feature_model(track)
             if type(model) is not models.FeatureModel:
                 raise ValueError("Baseline changed: review the experiment before rerunning")
             model.make_features = make_features

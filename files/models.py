@@ -4,10 +4,26 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 from . import features
+from .hedonic import HedonicModel
 
 
-def make_model(track):
-    """Return the active model for a competition track."""
+def make_model(track, *, horizon_months=1):
+    """Create a standalone model for one track and a known forecast window."""
+    if track == "off_market":
+        return HedonicModel(horizon_months)
+    if track == "list_aware":
+        return ListAwareEnsemble(horizon_months)
+    raise ValueError(f"Unknown track: {track}")
+
+
+def fit_tracks(train, *, horizon_months=1):
+    """Share the same independent valuation between the two tracks in this fold."""
+    ensemble = make_model("list_aware", horizon_months=horizon_months).fit(train)
+    return {"off_market": ensemble.valuation, "list_aware": ensemble}
+
+
+def make_feature_model(track):
+    """Original gradient boosting models used in the remarks experiments."""
     if track == "off_market":
         return FeatureModel(features.off_market_features, learning_rate=0.18,
                             max_iter=400, max_leaf_nodes=60, min_samples_leaf=30,
@@ -16,6 +32,23 @@ def make_model(track):
         return FeatureModel(features.list_aware_features, relative_to_list=True,
                             loss="absolute_error")
     raise ValueError(f"Unknown track: {track}")
+
+
+class ListAwareEnsemble:
+    """Blend the original asking-price model and independent valuation in log space."""
+
+    def __init__(self, horizon_months=1):
+        self.valuation = HedonicModel(horizon_months)
+        self.anchor = make_feature_model("list_aware")
+
+    def fit(self, train):
+        self.valuation.fit(train)
+        self.anchor.fit(train)
+        return self
+
+    def predict(self, homes):
+        anchor = self.anchor.predict(homes)
+        return np.exp(.75 * np.log(anchor) + .25 * self.valuation.predict_log(homes))
 
 
 class ListPriceBaseline:

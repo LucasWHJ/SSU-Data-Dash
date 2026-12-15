@@ -124,3 +124,15 @@ def list_aware_features(homes):
     x["list_price"] = pd.to_numeric(homes["list_price"], errors="coerce")
     x["list_price_per_sqft"] = x["list_price"] / x["square_feet"].replace(0, np.nan)
     return _add_condition_remark_details(_add_common_remark_details(x, homes), homes)
+
+
+def residual_features(homes):
+    """House attributes used by the small tree model after hedonic estimation."""
+    x = off_market_features(homes)
+    excluded = {*CATEGORICAL_COLUMNS, "listing_month", "listing_quarter", "months_since_2021"}
+    tree = x[[c for c in x if c not in excluded and not c.startswith("location_projection_")]].copy()
+    tree["ranged"] = homes["house_area"].astype(str).str.contains("-", regex=False).astype(float)
+    tree["house_type_name"] = x["house_type_name"]
+    tree["house_style"] = x["house_style"]
+    tree["is_apt"] = homes["lot_front"].isna()
+    return tree

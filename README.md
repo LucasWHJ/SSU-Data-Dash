@@ -34,11 +34,25 @@ python run.py check      # check them
 
 On Windows, use `py` if `python` is not found.
 
-## What to edit
+## How the models work
 
-- **`features`**: the features.
-- **`models`**: the models. Two simple baselines to beat: list price (list-aware) and the
-  10 nearest earlier sales (off-market). `FeatureModel` (gradient-boosted trees) is ready to switch on.
+The off-market model in [files/hedonic.py](files/hedonic.py) estimates how much
+home attributes, location and market conditions contribute to log price. A ridge
+regression shares information across nearby grid points and learns a separate
+effect for repeated coordinates. It also uses frequent words and word pairs
+from a vocabulary frozen on training sales through May 2023. A small gradient
+boosting model learns the remaining errors using [listing features](files/features.py).
+
+Historical sale months define the market index. At prediction time the model
+uses the listing date and the training cutoff to choose the forecast month.
+It takes the median change over the corresponding months in the prior three
+years. Monthly validation uses half that change, while the fixed four-month
+forecast uses the full change.
+
+The [list-aware model](files/models.py) combines the original sale-to-list
+model (75%) and the off-market valuation (25%) in log space. Both estimates
+refer to the same home. The historical remarks experiments still use the
+original gradient boosting models for their comparisons.
 
 ## Validation
 

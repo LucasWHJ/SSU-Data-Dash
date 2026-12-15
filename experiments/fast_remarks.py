@@ -74,7 +74,7 @@ def main():
                     index=np.concatenate([train.index, validation.index]),
                     columns=[f"text_{i}" for i in range(a.shape[1])])
             for track in TRACKS:
-                model = models.make_model(track)
+                model = models.make_feature_model(track)
                 if method != "regex":
                     base = getattr(features, track + "_features")
 

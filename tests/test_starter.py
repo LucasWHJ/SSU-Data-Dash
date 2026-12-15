@@ -9,6 +9,7 @@ import pytest
 import check_submission
 import run
 from files import data, models
+from files.hedonic import _forecast
 
 
 def make_listings(n, seed=0, first_id=0):
@@ -40,6 +41,40 @@ def make_listings(n, seed=0, first_id=0):
         "external_avm_estimate_date": sold,
         "remarks": "A home.",
     })
+
+
+def test_valuation_ignores_asking_prices_and_handles_unseen_locations():
+    train = make_listings(650)
+    homes = make_listings(8, seed=1).assign(
+        house_type_name="Unseen type", community="New community", latitude=44.15,
+        date_listed=pd.Timestamp("2026-09-01"))
+    first = models.make_model("off_market", horizon_months=4).fit(train.drop(columns="list_price"))
+    second = models.make_model("off_market", horizon_months=4).fit(train.assign(list_price=1))
+    values = first.predict(data.hide_answers(homes, "off_market"))
+    assert np.isfinite(values).all() and (values > 0).all()
+    np.testing.assert_allclose(values, second.predict(homes.assign(list_price=1e9, sold_price=1)))
+    np.testing.assert_allclose(first.predict(homes.iloc[[3]]), values[[3]])
+
+
+def test_seasonal_forecast_uses_median_change_and_known_window():
+    # Last year's outlier should not dominate the other two years.
+    curve = np.zeros(37)
+    curve[[1, 13, 25]] = [.02, .04, .90]
+    curve[[4, 16, 28]] = [.12, .08, .10]
+    curve[-1] = .25
+    np.testing.assert_allclose(_forecast(curve[None, :], np.array([1]), 1), [.27])
+    np.testing.assert_allclose(_forecast(curve[None, :], np.array([4]), 4), [.35])
+    np.testing.assert_allclose(_forecast(curve[None, -6:], np.array([1]), 1), [.25])
+
+
+def test_list_aware_uses_independent_valuation_on_the_same_homes():
+    fitted = models.fit_tracks(make_listings(600))
+    homes = make_listings(12, seed=3)
+    aware = fitted["list_aware"]
+    independent = fitted["off_market"].predict(data.hide_answers(homes, "off_market"))
+    listed = data.hide_answers(homes, "list_aware")
+    anchor = aware.anchor.predict(listed)
+    np.testing.assert_allclose(aware.predict(listed), anchor ** .75 * independent ** .25)
 
 
 # ---- the nearest-sales baseline never looks into the future ----
