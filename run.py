@@ -32,7 +32,7 @@ def validate(*, fit_models=models.fit_tracks, output_path=None):
         train = listings[listings["date_sold"] < month.start_time]
         homes = listings[listings["date_sold"].dt.to_period("M") == month]
         if fit_models is models.fit_tracks:
-            # The five calibration windows all predate the first validation month.
+            # All calibration windows predate the first validation month.
             fitted = fit_models(train, calibration=calibration)
             calibration = fitted["off_market"].calibration
         else:

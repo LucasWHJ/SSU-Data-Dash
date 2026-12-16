@@ -177,6 +177,13 @@ def test_whole_pipeline_on_tiny_data(tmp_path, monkeypatch):
     assert (tmp_path / "figures" / "error_by_price_range.png").exists()
 
 
+def test_calibration_windows_cover_one_full_year_without_overlap():
+    from files.calibration import WINDOWS
+
+    months = [month for start, length in WINDOWS for month in range(start, start + length)]
+    assert months == list(range(41, 53))
+
+
 def test_full_calibration_uses_only_earlier_windows_and_handles_unknowns():
     from files.calibration import historical_inputs
     from files.hedonic import _month

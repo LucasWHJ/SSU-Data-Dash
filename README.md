@@ -76,11 +76,11 @@ forecast uses the full change.
 The hedonic fit gives less weight to unusually large errors in two refits.
 The spatial grids include separate adjustments for homes with lot frontage.
 
-[Calibration](files/calibration.py) uses five historical prediction windows.
-We froze the first fit for June through September 2024 and refitted for
-October 2024, January 2025, March 2025 and May 2025. Each fit saw only sales
-before its window. The resulting 15,617 predictions and actual prices train
-the correction models once, before the six validation months.
+[Calibration](files/calibration.py) covers June 2024 through May 2025 in eight
+windows. One fit covers June through September, another covers October, and a
+third covers November and December. We refit monthly from January through May.
+Each fit uses only sales completed before its window. We train the correction
+models once on all 22,755 historical predictions and their actual sale prices.
 
 * Off-market learns the remaining log-price error after subtracting the median
   error within each window and housing segment. It uses no asking prices.

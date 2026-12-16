@@ -9,8 +9,9 @@ from . import data
 from .hedonic import HedonicModel, _forecast, _month
 
 
-# Include one frozen summer window and four monthly refits before June 2025.
-WINDOWS = ((41, 4), (45, 1), (48, 1), (50, 1), (52, 1))
+# Months since January 2021. Cover June 2024 through May 2025 exactly once.
+# Freeze summer and November–December, then refit monthly in January–May.
+WINDOWS = ((41, 4), (45, 1), (46, 2), (48, 1), (49, 1), (50, 1), (51, 1), (52, 1))
 
 
 class History:
@@ -62,7 +63,9 @@ class History:
 
 def historical_inputs(train, anchor_factory):
     months = _month(train.date_sold)
-    if months.max() < 52 or (months < 41).sum() < 1000:
+    first = WINDOWS[0][0]
+    last = sum(WINDOWS[-1]) - 1
+    if months.max() < last or (months < first).sum() < 1000:
         return
     for cutoff, horizon in WINDOWS:
         past = train[months < cutoff]
