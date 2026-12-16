@@ -11,9 +11,33 @@ Train on 150,000 sales (January 2021 to May 2026). Predict homes that sold June 
 **Data:** [huggingface.co/datasets/Baliyang/SSU_data_dash](https://huggingface.co/datasets/Baliyang/SSU_data_dash).
 All of it is synthetic.
 
+## Project structure
+
+```text
+SSU-Data-Dash/
+├── run.py                       # Run validation, reporting, prediction and submission checks
+├── requirements.txt             # Python dependencies
+├── datasets/                    # Historical sales and test homes for both tracks
+├── files/
+│   ├── data.py                  # Load data and hide fields unavailable at prediction time
+│   ├── features.py              # Build property, location, date and description features
+│   ├── hedonic.py               # Estimate home values using spatial effects and market trends
+│   ├── calibration.py           # Learn corrections from past prediction errors
+│   └── models.py                # Assemble the off-market and list-aware models
+├── notebooks/
+│   ├── 01_eda.ipynb             # Explore housing data
+│   └── 02_feature_modelling.ipynb  # Test features and models
+├── experiments/                 # Compare ways to use listing descriptions
+├── report/report.tex            # Competition report
+├── check_submission.py          # Check prediction files against submission requirements
+└── submissions/
+    ├── submission_off_market.csv
+    └── submission_list_aware.csv
+```
+
 ## Setup
 
-Python 3.10 or newer (3.11+ on macOS 27):
+Python 3.10 or newer:
 
 ```
 pip install -r requirements.txt
