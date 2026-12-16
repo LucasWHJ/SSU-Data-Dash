@@ -49,10 +49,26 @@ It takes the median change over the corresponding months in the prior three
 years. Monthly validation uses half that change, while the fixed four-month
 forecast uses the full change.
 
-The [list-aware model](files/models.py) combines the original sale-to-list
-model (75%) and the off-market valuation (25%) in log space. Both estimates
-refer to the same home. The historical remarks experiments still use the
-original gradient boosting models for their comparisons.
+The hedonic fit gives less weight to unusually large errors in two refits.
+The spatial grids include separate adjustments for homes with lot frontage.
+
+[Calibration](files/calibration.py) uses five historical prediction windows.
+We froze the first fit for June through September 2024 and refitted for
+October 2024, January 2025, March 2025 and May 2025. Each fit saw only sales
+before its window. The resulting 15,617 predictions and actual prices train
+the correction models once, before the six validation months.
+
+* Off-market learns the remaining log-price error after subtracting the median
+  error within each window and housing segment. It uses no asking prices.
+* List-aware combines a sale-to-list model with seasonal sale-to-list ratios.
+  In log space, the neural estimate gets 75% weight, a tree correction gets
+  12.5% and a size-dependent blend with the independent valuation gets 12.5%.
+
+Each track averages five small PyTorch networks that learn embeddings for
+community and property type. The networks run on CPU. Training takes longer
+because of the historical fits. Short histories without enough calibration
+windows fall back to the hedonic prediction and a fixed list-aware blend.
+The historical remarks experiments still use the original boosting models.
 
 ## Validation
 

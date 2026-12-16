@@ -27,10 +27,16 @@ VALIDATION_MONTHS = pd.period_range("2025-12", "2026-05", freq="M")
 def validate(*, fit_models=models.fit_tracks, output_path=None):
     listings = data.load("listings")
     results = []
+    calibration = None
     for month in VALIDATION_MONTHS:
         train = listings[listings["date_sold"] < month.start_time]
         homes = listings[listings["date_sold"].dt.to_period("M") == month]
-        fitted = fit_models(train)
+        if fit_models is models.fit_tracks:
+            # The five calibration windows all predate the first validation month.
+            fitted = fit_models(train, calibration=calibration)
+            calibration = fitted["off_market"].calibration
+        else:
+            fitted = fit_models(train)
         for track in TRACKS:
             model = fitted[track]
             predicted = model.predict(data.hide_answers(homes, track))

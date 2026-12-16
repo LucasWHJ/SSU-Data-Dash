@@ -4,21 +4,22 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 from . import features
+from .calibration import History, fit_calibration
 from .hedonic import HedonicModel
 
 
 def make_model(track, *, horizon_months=1):
     """Create a standalone model for one track and a known forecast window."""
     if track == "off_market":
-        return HedonicModel(horizon_months)
+        return Valuation(horizon_months)
     if track == "list_aware":
         return ListAwareEnsemble(horizon_months)
     raise ValueError(f"Unknown track: {track}")
 
 
-def fit_tracks(train, *, horizon_months=1):
+def fit_tracks(train, *, horizon_months=1, calibration=None):
     """Share the same independent valuation between the two tracks in this fold."""
-    ensemble = make_model("list_aware", horizon_months=horizon_months).fit(train)
+    ensemble = make_model("list_aware", horizon_months=horizon_months).fit(train, calibration=calibration)
     return {"off_market": ensemble.valuation, "list_aware": ensemble}
 
 
@@ -34,21 +35,41 @@ def make_feature_model(track):
     raise ValueError(f"Unknown track: {track}")
 
 
+class Valuation(HedonicModel):
+    """Allow a standalone fit without access to any asking prices."""
+
+    def fit(self, train, *, calibration=None, with_list=False):
+        super().fit(train)
+        self.history = History(train, with_list)
+        if calibration is None:
+            calibration = fit_calibration(train, make_feature_model if with_list else None)
+        self.calibration = calibration
+        return self
+
+    def predict_log(self, homes):
+        if self.calibration is None:
+            return super().predict_log(homes)
+        return self.calibration.off_market(self.history.inputs(homes, self))
+
+
 class ListAwareEnsemble:
-    """Blend the original asking-price model and independent valuation in log space."""
+    """Combine the asking-price anchor and the independent valuation."""
 
     def __init__(self, horizon_months=1):
-        self.valuation = HedonicModel(horizon_months)
+        self.valuation = Valuation(horizon_months)
         self.anchor = make_feature_model("list_aware")
 
-    def fit(self, train):
-        self.valuation.fit(train)
+    def fit(self, train, *, calibration=None):
+        self.valuation.fit(train, calibration=calibration, with_list=True)
         self.anchor.fit(train)
         return self
 
     def predict(self, homes):
-        anchor = self.anchor.predict(homes)
-        return np.exp(.75 * np.log(anchor) + .25 * self.valuation.predict_log(homes))
+        model = self.valuation
+        if model.calibration is None:
+            return np.exp(.75 * np.log(self.anchor.predict(homes)) + .25 * model.predict_log(homes))
+        inputs = model.history.inputs(homes, model, self.anchor)
+        return np.exp(model.calibration.list_aware(inputs))
 
 
 class ListPriceBaseline:

@@ -175,3 +175,25 @@ def test_whole_pipeline_on_tiny_data(tmp_path, monkeypatch):
     run.predict()
     assert run.check()
     assert (tmp_path / "figures" / "error_by_price_range.png").exists()
+
+
+def test_full_calibration_uses_only_earlier_windows_and_handles_unknowns():
+    from files.calibration import historical_inputs
+    from files.hedonic import _month
+
+    train = make_listings(1200)
+    train["date_sold"] = pd.date_range("2021-01-01", periods=1200, freq="D")
+    train.loc[1000:1099, "date_sold"] = pd.Timestamp("2024-06-01")
+    train.loc[1100:1149, "date_sold"] = pd.Timestamp("2024-10-01")
+    train.loc[1150:, "date_sold"] = pd.Timestamp("2025-06-01")
+    train["date_listed"] = train["date_sold"] - pd.Timedelta(days=15)
+    train = train.drop(columns="list_price")
+    folds = list(historical_inputs(train, None))
+    assert sum(len(f["y"]) for f in folds) == (_month(train.date_sold) <= 52).sum() - 1000
+    assert all("listed" not in f for f in folds)
+    model = models.make_model("off_market").fit(train)
+    assert model.calibration is not None
+    homes = make_listings(6, seed=3).assign(community="Unseen", house_type_name="New")
+    pred = model.predict(data.hide_answers(homes, "off_market"))
+    assert np.isfinite(pred).all() and (pred > 0).all()
+    np.testing.assert_allclose(pred, model.predict(homes.assign(list_price=1)), rtol=1e-6)

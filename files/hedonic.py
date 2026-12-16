@@ -115,7 +115,7 @@ class _Design:
         areas = encode("community", community)
         local = encode("local", segment, community)
         site = encode("site", homes["latitude"], homes["longitude"])
-        site = site.multiply(np.where(segment, 1., 1 / np.sqrt(7))[:, None])
+        site = site.multiply(np.where(segment, 1 / np.sqrt(.45), 1 / np.sqrt(1.4))[:, None])
         basis, size = _basis(tree)
         shape = sparse.hstack([
             encode(column, kind, homes[column])
@@ -132,12 +132,14 @@ class _Design:
             (encode("house_style", kind, homes["house_style"]), 4),
             (encode("rooms", kind, homes["bedrooms"] * 10 + homes["washrooms"]), 30),
             (areas, .35), (local, 1.7), (encode("type_area", kind, community), 5),
-            (flags, 12), (site, 1), (areas.multiply(trend), 16),
-            (local.multiply(trend), 32), (local.multiply(size[:, None]), 13),
+            (flags, 12), (site, 1), (areas.multiply(trend), 50),
+            (local.multiply(trend), 120), (local.multiply(size[:, None]), 13),
             (self._text(homes["remarks"], sale_months), 850),
         ]
-        for width, penalty in ((.025, .7), (.009, 2), (.0035, 6)):
-            blocks.append((self._grid(position, width, fitting), penalty))
+        for width, penalty in ((.025, .35), (.009, 1.5), (.0035, 5)):
+            grid = self._grid(position, width, fitting)
+            blocks.append((grid, penalty))
+            blocks.append((grid.multiply((~segment.to_numpy())[:, None]), penalty * .7))
         matrix = sparse.hstack([block.tocsr() / np.sqrt(penalty)
                                 for block, penalty in blocks], format="csr")
         for column in ("house_type_name", "house_style"):
@@ -147,17 +149,19 @@ class _Design:
         return matrix, groups, types, tree
 
 
-def _ridge(matrix, target):
+def _ridge(matrix, target, weights, previous=None):
     """Solve the sparse ridge system without materializing its dense Gram matrix."""
-    scale = 1 / np.sqrt(np.asarray(matrix.power(2).sum(axis=0)).ravel() + 1)
+    scale = 1 / np.sqrt(matrix.power(2).T @ weights + 1)
 
     def multiply(x):
         coef = scale * x
-        return scale * (matrix.T @ (matrix @ coef) + coef)
+        return scale * (matrix.T @ (weights * (matrix @ coef)) + coef)
 
     system = LinearOperator((len(scale), len(scale)), matvec=multiply, dtype=float)
     # The iteration budget is part of the validated model's regularization.
-    result, status = cg(system, scale * (matrix.T @ target), rtol=2e-6, atol=0, maxiter=155)
+    initial = None if previous is None else previous / scale
+    result, status = cg(system, scale * (matrix.T @ (weights * target)), x0=initial,
+                        rtol=2e-6, atol=0, maxiter=150 if initial is None else 55)
     if status < 0 or not np.isfinite(result).all():
         raise ArithmeticError("Hedonic ridge fit failed")
     return result * scale
@@ -202,24 +206,37 @@ class HedonicModel:
                               _interactions(month, types) / np.sqrt(22)], format="csr")
         target = np.log(train["sold_price"].to_numpy(float))
         self.intercept = target.mean()
-        coef = _ridge(full, target - self.intercept)
+        # Allow larger residuals for larger homes. Two robust refits limit outliers.
+        area = tree["square_feet"].fillna(1200).clip(lower=1).to_numpy()
+        scale = np.where(tree["is_apt"], np.clip((area / 1000)**.8, .88, 2.35),
+                         1.32 * np.clip((area / 2400)**.65, 1, 1.8))
+        weights = 1.25 / scale**2
+        coef = _ridge(full, target - self.intercept, weights)
+        for threshold in (.10, .06):
+            error = np.abs(target - (self.intercept + full @ coef))
+            robust = weights * np.minimum(1, scale * threshold / (error + 1e-10))
+            coef = _ridge(full, target - self.intercept, robust, coef)
         self.coef = coef[:matrix.shape[1]]
         self.market = coef[matrix.shape[1]:].reshape(-1, months)
         residual = target - (self.intercept + full @ coef)
         self.correction = HistGradientBoostingRegressor(
             learning_rate=.08, max_leaf_nodes=15, max_iter=125, min_samples_leaf=100,
             l2_regularization=3, random_state=0, early_stopping=False, categorical_features="from_dtype",
-        ).fit(tree, residual)
+        ).fit(tree, residual, sample_weight=robust)
         return self
 
-    def predict_log(self, homes):
+    def predict_parts(self, homes):
         matrix, groups, types, tree = self.design.build(homes)
         split = 1 + groups.shape[1]
         curves = (self.market[0] + (groups @ self.market[1:split]) / 2
                   + (types @ self.market[split:]) / np.sqrt(22))
         steps = np.clip(_month(homes["date_listed"]) - self.cutoff + 1, 1, self.horizon_months)
         market = _forecast(curves, steps, self.horizon_months)
-        return self.intercept + matrix @ self.coef + market + self.correction.predict(tree)
+        correction = self.correction.predict(tree)
+        return self.intercept + matrix @ self.coef + market + correction, correction, tree
+
+    def predict_log(self, homes):
+        return self.predict_parts(homes)[0]
 
     def predict(self, homes):
         return np.exp(self.predict_log(homes))
